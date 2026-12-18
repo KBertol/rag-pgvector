@@ -16,7 +16,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="RAG com pgvector",
     description="Perguntas e respostas sobre legislação (LGPD e Marco Civil) com busca vetorial no PostgreSQL.",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 

@@ -39,7 +39,8 @@ indica de onde tirou cada informação.
 - 🗄️ **Um único banco**: dados e vetores no PostgreSQL, com índice HNSW
 - 🧾 **Respostas com citação** dos trechos usados
 - 🧪 **Avaliação própria** da recuperação (hit@k e MRR)
-- 🐳 **Sobe com um comando** via Docker Compose
+- 🏠 **LLM local e gratuito** (Ollama), com opção de usar a API da Anthropic
+- 🐳 **Tudo em Docker Compose**: banco, API e LLM
 
 ## Como funciona
 
@@ -72,26 +73,38 @@ flowchart LR
 | API          | FastAPI, Pydantic, Uvicorn                                     |
 | Banco        | PostgreSQL 16 + pgvector (índice HNSW)                         |
 | Embeddings   | fastembed, `paraphrase-multilingual-MiniLM-L12-v2` (384 dims)  |
-| LLM          | Claude, via SDK da Anthropic (modelo configurável)             |
+| LLM          | Ollama (local, padrão) ou Claude via API (opcional)            |
 | Infra        | Docker, Docker Compose, GitHub Actions                         |
 | Testes       | pytest                                                         |
 
 ## Começando
 
-**Pré-requisitos:** Docker e Docker Compose.
+**Pré-requisitos:** Docker e Docker Compose, com cerca de 6 GB livres em disco (imagens e modelo) e 4 GB de RAM livres.
 
 ```bash
 git clone https://github.com/KBertol/rag-pgvector.git
 cd rag-pgvector
 
-cp .env.example .env        # opcional: preencha ANTHROPIC_API_KEY para ativar a geração
-make up                     # sobe o banco e a API
-make ingest                 # indexa o corpus em data/artigos.jsonl
+make up            # sobe PostgreSQL, API e Ollama
+make pull-model    # baixa o modelo local (só na primeira vez)
+make ingest        # indexa o corpus em data/artigos.jsonl
 ```
 
 A API fica em `http://localhost:8000` e a documentação interativa em `http://localhost:8000/docs`.
 
-> Sem `ANTHROPIC_API_KEY`, o `/ask` devolve apenas os trechos recuperados. O `/search` nunca usa LLM.
+> O LLM roda na sua máquina, sem custo e sem enviar dados a terceiros. Em CPU, a primeira resposta pode
+> levar de alguns segundos a cerca de um minuto. Se a geração não estiver disponível, o `/ask` devolve
+> os trechos recuperados com um campo `aviso`. O `/search` nunca usa LLM.
+
+### Escolhendo o LLM
+
+| `LLM_PROVIDER` | O que faz                                                        |
+|----------------|------------------------------------------------------------------|
+| `ollama`       | **Padrão.** LLM local via Ollama (modelo em `OLLAMA_MODEL`)      |
+| `anthropic`    | Usa a API da Anthropic (exige `ANTHROPIC_API_KEY`, paga)         |
+| `none`         | Só recuperação, sem geração                                      |
+
+Para trocar, copie `cp .env.example .env`, edite e rode `docker compose up -d`.
 
 ### Formato do corpus
 
@@ -103,11 +116,14 @@ Um documento por linha em `data/artigos.jsonl`:
 
 ### Variáveis de ambiente
 
-| Variável            | Padrão                | Descrição                                   |
-|---------------------|-----------------------|---------------------------------------------|
-| `ANTHROPIC_API_KEY` | vazio                 | Ativa a geração de respostas                |
-| `LLM_MODEL`         | `claude-sonnet-5-5`   | Modelo usado na geração                     |
-| `DATABASE_URL`      | definida no Compose   | String de conexão do PostgreSQL             |
+| Variável            | Padrão                  | Descrição                                       |
+|---------------------|-------------------------|-------------------------------------------------|
+| `LLM_PROVIDER`      | `ollama`                | `ollama`, `anthropic` ou `none`                 |
+| `OLLAMA_MODEL`      | `qwen2.5:3b`            | Modelo local (rode `make pull-model` ao trocar) |
+| `OLLAMA_URL`        | `http://ollama:11434`   | Endereço do Ollama                              |
+| `ANTHROPIC_API_KEY` | vazio                   | Só para `LLM_PROVIDER=anthropic`                |
+| `ANTHROPIC_MODEL`   | `claude-sonnet-5-5`     | Modelo usado com a API da Anthropic             |
+| `DATABASE_URL`      | definida no Compose     | String de conexão do PostgreSQL                 |
 
 ## Usando a API
 
@@ -165,7 +181,9 @@ Métricas:
 rag-pgvector/
 ├── app/
 │   ├── main.py          # API FastAPI
-│   ├── rag.py           # recuperação e geração
+│   ├── rag.py           # recuperação e orquestração
+│   ├── llm.py           # provedores de LLM (Ollama, Anthropic)
+│   ├── prompt.py        # prompt e montagem do contexto
 │   ├── ingest.py        # pipeline de ingestão
 │   ├── chunking.py      # divisão dos documentos em trechos
 │   ├── embeddings.py    # modelo de embeddings
@@ -192,6 +210,9 @@ rag-pgvector/
   contexto suficiente para a resposta.
 - **Prompt restrito ao contexto.** O modelo só pode usar os trechos fornecidos e deve admitir quando não
   encontra a resposta, o que reduz alucinações.
+- **LLM local por padrão.** O Ollama roda no próprio Compose, então o projeto funciona sem chave de API,
+  sem custo e sem enviar o corpus para fora. O provedor é plugável (`LLM_PROVIDER`), e uma falha na geração
+  degrada para só-recuperação em vez de derrubar o endpoint.
 - **Ingestão idempotente.** Rodar `make ingest` de novo recria o índice sem duplicar dados.
 
 ## Roadmap

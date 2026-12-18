@@ -1,10 +1,15 @@
-.PHONY: up down ingest test eval logs
+OLLAMA_MODEL ?= qwen2.5:3b
+
+.PHONY: up down pull-model ingest eval test logs
 
 up:
 	docker compose up -d --build
 
 down:
 	docker compose down
+
+pull-model:
+	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
 
 ingest:
 	docker compose exec api python -m app.ingest

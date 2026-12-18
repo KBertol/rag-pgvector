@@ -1,14 +1,7 @@
-import anthropic
-
-from app.config import ANTHROPIC_API_KEY, LLM_MODEL, TOP_K
+from app.config import TOP_K
 from app.db import get_conn
 from app.embeddings import embed_query
-
-SYSTEM_PROMPT = (
-    "Você responde perguntas usando APENAS os trechos fornecidos em <contexto>. "
-    "Se a resposta não estiver nos trechos, diga que não encontrou. "
-    "Cite as fontes pelo número do trecho, por exemplo [1]. Responda em português, de forma objetiva."
-)
+from app.llm import generate
 
 
 def retrieve(question: str, k: int = TOP_K) -> list[dict]:
@@ -29,22 +22,10 @@ def retrieve(question: str, k: int = TOP_K) -> list[dict]:
         ]
 
 
-def generate(question: str, passages: list[dict]) -> str | None:
-    if not ANTHROPIC_API_KEY:
-        return None  # modo só-busca
-    context = "\n\n".join(
-        f"[{i}] ({p['titulo']}) {p['conteudo']}" for i, p in enumerate(passages, start=1)
-    )
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    msg = client.messages.create(
-        model=LLM_MODEL,
-        max_tokens=800,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": f"<contexto>\n{context}\n</contexto>\n\nPergunta: {question}"}],
-    )
-    return msg.content[0].text
-
-
 def answer(question: str, k: int = TOP_K) -> dict:
     passages = retrieve(question, k)
-    return {"pergunta": question, "resposta": generate(question, passages), "fontes": passages}
+    resposta, aviso = generate(question, passages)
+    out = {"pergunta": question, "resposta": resposta, "fontes": passages}
+    if aviso:
+        out["aviso"] = aviso
+    return out
